@@ -1,17 +1,19 @@
 import { initMqttClient } from './client';
 import { subscribeToSensorData } from './sensorDataHandler';
 
-let initialized = false;
+declare global {
+  var _mqttInitialized: boolean | undefined;
+}
 
 export async function initializeMqtt() {
-  if (initialized) return;
+  if (globalThis._mqttInitialized) return;
 
-  if (typeof window === 'undefined') { // Server-side only
+  if (typeof window === 'undefined') {
     try {
       console.log('[MQTT] Initializing...');
       await initMqttClient();
       subscribeToSensorData();
-      initialized = true;
+      globalThis._mqttInitialized = true;
       console.log('[MQTT] ✓ Initialized successfully');
     } catch (error) {
       console.error('[MQTT] ✗ Failed to initialize:', error);
