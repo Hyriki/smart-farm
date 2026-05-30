@@ -13,11 +13,6 @@ export async function createActuator(data: CreateActuatorInput) {
 export async function getActuators() {
   return prisma.actuator.findMany({
     include: {
-      controlledBy: {
-        include: {
-          sensor: true,
-        },
-      },
       toggledBy: {
         select: {
           id: true,
@@ -35,11 +30,6 @@ export async function getActuatorById(id: number) {
   return prisma.actuator.findUnique({
     where: { id },
     include: {
-      controlledBy: {
-        include: {
-          sensor: true,
-        },
-      },
       toggledBy: {
         select: {
           id: true,

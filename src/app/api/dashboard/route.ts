@@ -73,7 +73,6 @@ export async function GET(request: Request) {
       actuatorCount,
       devicesOnline,
       telemetryCount,
-      alertCount,
       latestTelemetries,
       recentTelemetries,
     ] = await Promise.all([
@@ -82,7 +81,6 @@ export async function GET(request: Request) {
       prisma.actuator.count(),
       prisma.actuator.count({ where: { currentState: { not: "OFF" } } }),
       prisma.telemetry.count(),
-      prisma.alert.count(),
       prisma.sensor.findMany({
         select: {
           id: true,
@@ -115,7 +113,7 @@ export async function GET(request: Request) {
       actuators: actuatorCount,
       devicesOnline,
       telemetries: telemetryCount,
-      alerts: alertCount,
+      alerts: 0,
     };
 
     sensorReadings = latestTelemetries.map((sensor) => ({

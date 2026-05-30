@@ -9,73 +9,48 @@ export async function createUser(data: CreateUserInput){
             email: data.email,
             password: data.password,
             role: data.role || "viewer",
-            isVerified: false,
-            verificationToken: data.verificationToken,
-            verificationTokenExpires: data.verificationTokenExpires,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            isVerified: true,
         }
     })
     return user;
 }
 
 export async function verifyUserWithToken(token: string) {
-    const user = await prisma.user.findFirst({
-        where: {
-            verificationToken: token,
-            verificationTokenExpires: {
-                gt: new Date()
-            }
-        }
-    });
+    void token;
+    return null;
+}
 
-    if (!user) return null;
-
-    return await prisma.user.update({
-        where: { id: user.id },
-        data: {
-            isVerified: true,
-            verificationToken: null,
-            verificationTokenExpires: null
-        }
+export async function verifyUserEmail(id: number) {
+    return prisma.user.update({
+        where: { id },
+        data: { isVerified: true },
     });
 }
 
 export async function setResetPasswordToken(email: string, token: string, expires: Date) {
-    return await prisma.user.update({
-        where: { email },
-        data: {
-            resetPasswordToken: token,
-            resetPasswordTokenExpires: expires
-        }
-    });
+    void email;
+    void token;
+    void expires;
+    throw new Error("Password reset tokens are not enabled in the compact schema");
 }
 
 export async function resetPasswordWithToken(token: string, newPassword: HashedPassword) {
-    const user = await prisma.user.findFirst({
-        where: {
-            resetPasswordToken: token,
-            resetPasswordTokenExpires: {
-                gt: new Date()
-            }
-        }
-    });
-
-    if (!user) return null;
-
-    return await prisma.user.update({
-        where: { id: user.id },
-        data: {
-            password: newPassword,
-            resetPasswordToken: null,
-            resetPasswordTokenExpires: null
-        }
-    });
+    void token;
+    void newPassword;
+    return null;
 }
 
 export async function getUserByEmail(email: string) {
     const user = await prisma.user.findUnique({
-        where: { email: email }
+        where: { email: email },
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isVerified: true,
+            password: true,
+        },
     });
     if (!user) {
         return null;

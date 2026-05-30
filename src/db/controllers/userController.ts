@@ -1,8 +1,7 @@
 import { createUser, getUserByEmail, verifyUserWithToken, setResetPasswordToken, resetPasswordWithToken } from "@/db/models/userModel";
 import { hashPassword, verifyPassword } from "@/lib/utils";
 import { CreateUserInput, HashedPassword, UnverifiedEmail, ResponseUser } from "@/types";
-import { sendVerficationEmail, sendResetPasswordEmail } from "@/lib/email/sendMail";
-import { prisma } from "@/lib/prisma";
+import { sendResetPasswordEmail } from "@/lib/email/sendMail";
 
 
 export async function createUserController(data: any): Promise<ResponseUser> {
@@ -11,14 +10,9 @@ export async function createUserController(data: any): Promise<ResponseUser> {
         throw new Error("Email already exists");
     }
     const hashedPassword = await hashPassword(data.password);
-    const verificationToken = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-    const verificationTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h
-
     const userData = { 
         ...data, 
         password: hashedPassword,
-        verificationToken,
-        verificationTokenExpires
     };
     const user = await createUser(userData);
     return user as ResponseUser;
@@ -44,19 +38,6 @@ export async function verifyEmail(email: UnverifiedEmail): Promise<ResponseUser>
     if (!user) {
         throw new Error("User not found");
     }
-    
-    // We need to fetch the token from the DB because getUserByEmail doesn't return it in ResponseUser
-    const fullUser = await prisma.user.findUnique({
-        where: { id: user.id }
-    });
-
-    if (!fullUser) throw new Error("User not found");
-
-    await sendVerficationEmail({
-        email: fullUser.email, 
-        name: fullUser.name, 
-        token: fullUser.verificationToken as string 
-    });
     return user as ResponseUser;
 }
 

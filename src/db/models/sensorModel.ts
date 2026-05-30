@@ -16,15 +16,9 @@ export async function createSensor(data: CreateSensorInput) {
 export async function getSensors() {
   return prisma.sensor.findMany({
     include: {
-      actuators: {
-        include: {
-          actuator: true,
-        },
-      },
       _count: {
         select: {
           telemetries: true,
-          frames: true,
         },
       },
     },
@@ -40,23 +34,9 @@ export async function getSensorById(id: number) {
         orderBy: { timestamp: 'desc' },
         take: 10,
       },
-      frames: {
-        orderBy: { timestamp: 'desc' },
-        take: 10,
-        include: {
-          detections: true,
-        },
-      },
-      actuators: {
-        include: {
-          actuator: true,
-        },
-      },
       _count: {
         select: {
           telemetries: true,
-          frames: true,
-          viewers: true,
         },
       },
     },
@@ -99,52 +79,18 @@ export async function getTelemetriesBySensorId(sensorId: number) {
 }
 
 export async function markSensorViewed(userId: number, sensorId: number) {
-  return prisma.userSensorView.upsert({
-    where: {
-      userId_sensorId: {
-        userId,
-        sensorId,
-      },
-    },
-    update: {
-      viewedAt: new Date(),
-    },
-    create: {
-      userId,
-      sensorId,
-      viewedAt: new Date(),
-    },
-  });
+  void userId;
+  void sensorId;
+  return null;
 }
 
 export async function connectSensorToActuator(sensorId: number, actuatorId: number) {
-  return prisma.sensorActuatorControl.upsert({
-    where: {
-      sensorId_actuatorId: {
-        sensorId,
-        actuatorId,
-      },
-    },
-    update: {},
-    create: {
-      sensorId,
-      actuatorId,
-    },
-    include: {
-      sensor: true,
-      actuator: true,
-    },
-  });
+  void sensorId;
+  void actuatorId;
+  throw new Error('Sensor-actuator links are not enabled in the compact schema');
 }
 
 export async function getSensorActuators(sensorId: number) {
-  return prisma.sensorActuatorControl.findMany({
-    where: { sensorId },
-    include: {
-      actuator: true,
-    },
-    orderBy: {
-      actuatorId: 'asc',
-    },
-  });
+  void sensorId;
+  return [];
 }

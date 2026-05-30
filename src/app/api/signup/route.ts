@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createUserController, verifyEmail } from "@/db/controllers/userController";
+import { createUserController } from "@/db/controllers/userController";
 
 export async function POST(request: Request) {
   try {
@@ -21,7 +21,6 @@ export async function POST(request: Request) {
     }
 
     try {
-      // 1. Create the user in the database (this hashes the password and sets isVerified to false)
       const user = await createUserController({
         name: fullName,
         email: email,
@@ -29,14 +28,9 @@ export async function POST(request: Request) {
         role: "viewer"
       });
 
-      // 2. Send the verification email using the existing email service
-      // The userController verifyEmail function handles this.
-      await verifyEmail(user.email as string);
-
-      // 3. Return success
       return NextResponse.json(
         { 
-          message: "Check your email to verify your account", 
+          message: "Account created successfully", 
           user: { name: user.name, email: user.email } 
         }, 
         { status: 201 }

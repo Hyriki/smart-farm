@@ -10,7 +10,6 @@ import {
   markSensorViewed,
   updateSensor,
 } from '@/db/models/sensorModel';
-import { getActuatorById } from '@/db/models/actuatorModel';
 import { CreateSensorInput, CreateTelemetryInput, UpdateSensorInput } from '@/types/sensor';
 
 export async function createSensorController(data: CreateSensorInput) {
@@ -25,10 +24,7 @@ export async function getSensorsController() {
 export async function getSensorByIdController(sensorId: number, userId?: number) {
   const sensor = await getSensorById(sensorId);
   if (!sensor) throw new Error('Sensor not found');
-
-  if (userId) {
-    await markSensorViewed(userId, sensorId);
-  }
+  if (userId) await markSensorViewed(userId, sensorId);
 
   return sensor;
 }
@@ -60,10 +56,6 @@ export async function getSensorTelemetriesController(sensorId: number) {
 export async function connectSensorToActuatorController(sensorId: number, actuatorId: number) {
   const sensor = await getSensorById(sensorId);
   if (!sensor) throw new Error('Sensor not found');
-
-  const actuator = await getActuatorById(actuatorId);
-  if (!actuator) throw new Error('Actuator not found');
-
   return connectSensorToActuator(sensorId, actuatorId);
 }
 

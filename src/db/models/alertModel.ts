@@ -1,98 +1,47 @@
 'use server';
 
-import { prisma } from '@/lib/prisma';
 import { CreateAlertInput, UpdateAlertInput } from '@/types/sensor';
 
-// ─── Alert ────────────────────────────────────────────────
+const COMPACT_SCHEMA_MESSAGE = 'Alerts are not enabled in the compact schema';
 
 export async function createAlert(data: CreateAlertInput) {
-  return prisma.alert.create({
-    data: {
-      type: data.type,
-      severity: data.severity,
-    },
-  });
+  void data;
+  throw new Error(COMPACT_SCHEMA_MESSAGE);
 }
 
 export async function getAlerts() {
-  return prisma.alert.findMany({
-    include: {
-      _count: {
-        select: { detections: true },
-      },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+  return [];
 }
 
 export async function getAlertById(id: number) {
-  return prisma.alert.findUnique({
-    where: { id },
-    include: {
-      detections: {
-        include: {
-          detection: true,
-        },
-        orderBy: { timestamp: 'desc' },
-      },
-    },
-  });
+  void id;
+  return null;
 }
 
 export async function updateAlert(id: number, data: UpdateAlertInput) {
-  return prisma.alert.update({
-    where: { id },
-    data,
-  });
+  void id;
+  void data;
+  throw new Error(COMPACT_SCHEMA_MESSAGE);
 }
 
 export async function deleteAlert(id: number) {
-  return prisma.alert.delete({
-    where: { id },
-  });
+  void id;
+  throw new Error(COMPACT_SCHEMA_MESSAGE);
 }
 
-// ─── AlertTrigger ─────────────────────────────────────────
-
 export async function createAlertTrigger(alertId: number, detectionId: number) {
-  return prisma.alertTrigger.upsert({
-    where: {
-      alertId_detectionId: {
-        alertId,
-        detectionId,
-      },
-    },
-    update: {
-      timestamp: new Date(),
-    },
-    create: {
-      alertId,
-      detectionId,
-    },
-    include: {
-      alert: true,
-      detection: true,
-    },
-  });
+  void alertId;
+  void detectionId;
+  throw new Error(COMPACT_SCHEMA_MESSAGE);
 }
 
 export async function getAlertTriggers(alertId: number) {
-  return prisma.alertTrigger.findMany({
-    where: { alertId },
-    include: {
-      detection: true,
-    },
-    orderBy: { timestamp: 'desc' },
-  });
+  void alertId;
+  return [];
 }
 
 export async function deleteAlertTrigger(alertId: number, detectionId: number) {
-  return prisma.alertTrigger.delete({
-    where: {
-      alertId_detectionId: {
-        alertId,
-        detectionId,
-      },
-    },
-  });
+  void alertId;
+  void detectionId;
+  throw new Error(COMPACT_SCHEMA_MESSAGE);
 }
