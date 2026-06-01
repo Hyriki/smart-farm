@@ -1,10 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  createPlantDiagnosisController,
+  deletePlantDiagnosisController,
+  getPlantDiagnosesByUserIdController,
+} from "@/db/controllers/plantDiagnosisController";
+import { badRequest, ok, serverError, unauthorized } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 
 const AI_SERVICE_URL =
   process.env.PLANT_AI_URL || "http://127.0.0.1:8001/predict";
 
+export async function GET(req: NextRequest) {
+  try {
+    const user = requireAuth(req);
+    const { searchParams } = new URL(req.url);
+    const limit = searchParams.get("limit");
+    const offset = searchParams.get("offset");
+
+    const history = await getPlantDiagnosesByUserIdController(
+      user.userId,
+      limit ? Number(limit) : undefined,
+      offset ? Number(offset) : undefined,
+    );
+
+    return ok({
+      message: "Plant diagnosis history fetched successfully",
+      ...history,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    if (message.includes("token")) return unauthorized(message);
+    return serverError(error);
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const user = requireAuth(req);
     const formData = await req.formData();
 
     // Frontend sends image using field name "photo"
@@ -56,33 +88,55 @@ export async function POST(req: NextRequest) {
 
     const aiResult = await aiResponse.json();
 
-    // Optional: persist to database (uncomment when PlantDiagnosis model is migrated)
-    // try {
-    //   const { prisma } = await import("@/lib/prisma");
-    //   await (prisma as any).plantDiagnosis?.create({
-    //     data: {
-    //       rawLabel: aiResult.rawLabel,
-    //       label: aiResult.label,
-    //       disease: aiResult.disease ?? null,
-    //       plant: aiResult.plant,
-    //       confidence: aiResult.confidence,
-    //       status: aiResult.status,
-    //       suggestion: aiResult.suggestion ?? null,
-    //     },
-    //   });
-    // } catch (dbErr) {
-    //   console.warn("[PLANT_DIAGNOSE] DB save skipped:", dbErr);
-    // }
+    const diagnosis = await createPlantDiagnosisController({
+      userId: user.userId,
+      rawLabel: aiResult.rawLabel ?? null,
+      label: aiResult.label,
+      disease: aiResult.disease ?? null,
+      plant: aiResult.plant,
+      confidence: aiResult.confidence,
+      status: aiResult.status,
+      suggestion: aiResult.suggestion ?? null,
+      imageName: file.name || null,
+      imageType: file.type || null,
+      imageSize: file.size || null,
+    });
 
     return NextResponse.json({
       message: "Plant diagnosis completed",
       data: aiResult,
+      diagnosis,
     });
   } catch (error) {
     console.error("[PLANT_DIAGNOSE_ERROR]", error);
+    const message = error instanceof Error ? error.message : "Internal server error";
+    if (message.includes("token")) {
+      return NextResponse.json({ error: message }, { status: 401 });
+    }
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 },
     );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const user = requireAuth(req);
+    const { searchParams } = new URL(req.url);
+    const id = Number(searchParams.get("id"));
+
+    if (Number.isNaN(id)) return badRequest("Valid diagnosis id is required");
+
+    const result = await deletePlantDiagnosisController(user.userId, id);
+    if (result.count === 0) {
+      return NextResponse.json({ error: "Diagnosis not found" }, { status: 404 });
+    }
+
+    return ok({ message: "Plant diagnosis deleted successfully" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    if (message.includes("token")) return unauthorized(message);
+    return serverError(error);
   }
 }

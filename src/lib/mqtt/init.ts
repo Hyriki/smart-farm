@@ -12,11 +12,11 @@ export async function initializeMqtt() {
     try {
       console.log('[MQTT] Initializing...');
       await initMqttClient();
-      subscribeToSensorData();
+      await subscribeToSensorData();
       globalThis._mqttInitialized = true;
-      console.log('[MQTT] ✓ Initialized successfully');
+      console.log('[MQTT] Initialized successfully');
     } catch (error) {
-      console.error('[MQTT] ✗ Failed to initialize:', error);
+      console.error('[MQTT] Failed to initialize:', error);
     }
   }
 }

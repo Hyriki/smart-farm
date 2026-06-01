@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { createUserController } from "@/db/controllers/userController";
 
+function isDatabaseSchemaError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("does not exist") ||
+    message.includes("P2022") ||
+    message.includes("Invalid `prisma.")
+  );
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -39,6 +48,13 @@ export async function POST(request: Request) {
       // Handle known errors
       if (dbError.message === "Email already exists") {
         return NextResponse.json({ message: "Email is already in use" }, { status: 400 });
+      }
+      if (isDatabaseSchemaError(dbError)) {
+        console.error("[Signup] Database schema error:", dbError);
+        return NextResponse.json(
+          { message: "Database schema is out of date. Run Prisma migrations, regenerate the client, and restart the app." },
+          { status: 500 },
+        );
       }
       
       console.error("[Signup] DB or Email Error:", dbError);

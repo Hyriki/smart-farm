@@ -1,8 +1,9 @@
 import mqtt, { MqttClient } from 'mqtt';
+import { MQTT_TOPICS } from './topics';
 
 // Next.js App Router may load this module in separate module graph contexts
 // (Server Component rendering vs. Route Handler execution). Using globalThis
-// ensures the MQTT client instance is shared within the same Node.js process.
+// keeps one MQTT client per Node.js process.
 declare global {
   var _mqttClientInstance: MqttClient | null | undefined;
 }
@@ -10,46 +11,47 @@ declare global {
 const subscribers = new Map<string, Set<(data: unknown) => void>>();
 let mockModeInterval: NodeJS.Timeout | null = null;
 
+function isMockMode() {
+  return process.env.MQTT_MOCK_MODE?.toLowerCase() === 'true';
+}
+
 function generateFakeSensorData() {
   return {
-    humidity: Math.random() * 40 + 40,      // 40–80 %
-    temperature: Math.random() * 15 + 20,   // 20–35 °C
-    light: Math.random() * 500 + 200,       // 200–700 lux
-    soil_moisture: Math.random() * 80 + 10, // 10–90 % — wide range so threshold triggers ~50 % of the time
-    buzzer: 'OFF' as const,   // backend threshold logic owns buzzer state
-    mode: 'OFF' as const,     // backend DB owns buzzer mode
+    humidity: Math.random() * 40 + 40,
+    temperature: Math.random() * 15 + 20,
+    light: Math.random() * 500 + 200,
+    soil_moisture: Math.random() * 80 + 10,
+    buzzer: 'OFF' as const,
+    mode: 'OFF' as const,
     heater: Math.random() > 0.5 ? ('ON' as const) : ('OFF' as const),
   };
 }
 
 export async function initMqttClient() {
-  const mockMode = process.env.MQTT_MOCK_MODE === 'true';
+  if (isMockMode()) {
+    console.warn('[MQTT] Mock mode enabled. ESP32 data and commands are simulated.');
+    globalThis._mqttClientInstance = null;
 
-  if (mockMode) {
-    console.log('🎭 MQTT Mock Mode enabled');
-    setTimeout(() => {
-      console.log('✓ MQTT connected (mock)');
-      console.log('✓ Subscribed to yolofarm/sensor/all (mock)');
-    }, 500);
+    if (!mockModeInterval) {
+      setTimeout(() => {
+        console.log(`[MQTT] Mock subscribed to ${MQTT_TOPICS.sensorAll}`);
+      }, 500);
 
-    mockModeInterval = setInterval(() => {
-      const fakeData = generateFakeSensorData();
-      handleIncomingMessage('yolofarm/sensor/all', Buffer.from(JSON.stringify(fakeData)));
-    }, 5000);
+      mockModeInterval = setInterval(() => {
+        const fakeData = generateFakeSensorData();
+        handleIncomingMessage(MQTT_TOPICS.sensorAll, Buffer.from(JSON.stringify(fakeData)));
+      }, 5000);
+    }
 
     return null;
   }
 
-  // Reuse an already-connected client (survives hot-reload and multiple init calls)
   if (globalThis._mqttClientInstance?.connected) {
     console.log('[MQTT] Reusing existing connected client');
     return globalThis._mqttClientInstance;
   }
 
   const brokerUrl = process.env.MQTT_BROKER_URL ?? 'mqtt://localhost:1883';
-  // Use WHATWG URL API to parse the broker URL so mqtt.connect() receives an
-  // options object instead of a string — avoids the url.parse() call inside
-  // mqtt@5.x which triggers Node.js DEP0169 on Node 22+.
   const parsed = new URL(brokerUrl);
   const client = mqtt.connect({
     host: parsed.hostname,
@@ -58,13 +60,20 @@ export async function initMqttClient() {
     ...(parsed.username ? { username: decodeURIComponent(parsed.username) } : {}),
     ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
     ...(parsed.pathname && parsed.pathname !== '/' ? { path: parsed.pathname } : {}),
+    reconnectPeriod: 2000,
+    connectTimeout: 10000,
   });
+
   globalThis._mqttClientInstance = client;
 
   client.on('connect', () => {
-    console.log('✓ MQTT connected');
-    client.subscribe('yolofarm/sensor/all', (err) => {
-      if (!err) console.log('✓ Subscribed to yolofarm/sensor/all');
+    console.log(`[MQTT] Connected to ${brokerUrl}`);
+    client.subscribe(MQTT_TOPICS.sensorAll, { qos: 1 }, (err) => {
+      if (err) {
+        console.error(`[MQTT] Failed to subscribe to ${MQTT_TOPICS.sensorAll}:`, err);
+        return;
+      }
+      console.log(`[MQTT] Subscribed to ${MQTT_TOPICS.sensorAll}`);
     });
   });
 
@@ -72,8 +81,20 @@ export async function initMqttClient() {
     handleIncomingMessage(topic, message);
   });
 
+  client.on('reconnect', () => {
+    console.log('[MQTT] Reconnecting...');
+  });
+
+  client.on('close', () => {
+    console.warn('[MQTT] Connection closed');
+  });
+
+  client.on('offline', () => {
+    console.warn('[MQTT] Client is offline');
+  });
+
   client.on('error', (error) => {
-    console.error('MQTT Error:', error);
+    console.error('[MQTT] Error:', error);
   });
 
   return client;
@@ -82,14 +103,14 @@ export async function initMqttClient() {
 function handleIncomingMessage(topic: string, message: Buffer) {
   try {
     const data = JSON.parse(message.toString());
-    console.log(`📨 Received from ${topic}:`, data);
+    console.log(`[MQTT] Received from ${topic}:`, data);
 
     const topicSubscribers = subscribers.get(topic);
     if (topicSubscribers) {
       topicSubscribers.forEach((callback) => callback(data));
     }
   } catch (error) {
-    console.error('Failed to parse MQTT message:', error);
+    console.error(`[MQTT] Failed to parse message from ${topic}:`, error);
   }
 }
 
@@ -100,30 +121,31 @@ export function onMqttMessage(topic: string, callback: (data: unknown) => void) 
   subscribers.get(topic)?.add(callback);
 }
 
-/**
- * Publish a message to an MQTT topic.
- * Returns true if the message was delivered (or simulated in mock mode).
- * Returns false if MQTT is not connected.
- */
 export async function publishMqtt(topic: string, data: unknown): Promise<boolean> {
-  // In mock mode there is no real broker, but we still want callers (e.g. toggle
-  // route) to get a "success" result so they can report mqttPublished: true.
-  if (process.env.MQTT_MOCK_MODE === 'true') {
-    const payload = typeof data === 'string' ? data : JSON.stringify(data);
-    console.log(`📤 [MOCK] Published to ${topic}: ${payload}`);
-    return true;
+  const payload = typeof data === 'string' ? data : JSON.stringify(data);
+
+  if (isMockMode()) {
+    console.warn(`[MQTT] Mock mode skipped publish to ${topic}: ${payload}`);
+    return false;
   }
 
   const client = globalThis._mqttClientInstance;
   if (!client?.connected) {
-    console.warn(`MQTT not connected — skipped publish to ${topic}`);
+    console.warn(`[MQTT] Not connected. Skipped publish to ${topic}: ${payload}`);
     return false;
   }
 
-  const payload = typeof data === 'string' ? data : JSON.stringify(data);
-  client.publish(topic, payload, { qos: 1 });
-  console.log(`📤 Published to ${topic}: ${payload}`);
-  return true;
+  return new Promise((resolve) => {
+    client.publish(topic, payload, { qos: 1 }, (error) => {
+      if (error) {
+        console.error(`[MQTT] Publish failed for ${topic}:`, error);
+        resolve(false);
+        return;
+      }
+      console.log(`[MQTT] Published to ${topic}: ${payload}`);
+      resolve(true);
+    });
+  });
 }
 
 export function getMqttClient(): MqttClient | null {

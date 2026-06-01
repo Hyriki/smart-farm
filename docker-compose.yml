@@ -14,10 +14,11 @@ services:
     environment:
       - TZ=UTC
     healthcheck:
-      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "test"]
+      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-p", "1883", "-t", "healthcheck", "-m", "ok"]
       interval: 10s
       timeout: 5s
       retries: 3
+      start_period: 5s
     networks:
       - mqtt-network
 
@@ -62,6 +63,8 @@ services:
         condition: service_started
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      DIRECT_URL: ${DIRECT_URL}
+      JWT_SECRET: ${JWT_SECRET}
       NODE_ENV: production
       MQTT_BROKER_URL: mqtt://mqtt:1883
       MQTT_MOCK_MODE: "false"

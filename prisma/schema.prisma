@@ -18,6 +18,7 @@ model User {
   isVerified Boolean  @default(false)
 
   toggledActuators Actuator[] @relation("UserToggledActuators")
+  plantDiagnoses    PlantDiagnosis[]
 
   @@index([role])
 }
@@ -86,4 +87,26 @@ model Notification {
 
   @@index([isResolved])
   @@index([sensorKey])
+}
+
+model PlantDiagnosis {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  rawLabel   String?
+  label      String
+  disease    String?
+  plant      String
+  confidence Float
+  status     String
+  suggestion String?
+  imageName  String?
+  imageType  String?
+  imageSize  Int?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([userId, createdAt])
 }

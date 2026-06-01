@@ -5,12 +5,14 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  History,
   HelpCircle,
   Image as ImageIcon,
   Leaf,
   Loader2,
   Plus,
   ShieldCheck,
+  Trash2,
   X,
 } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
@@ -33,14 +35,97 @@ type DiagnoseResult = {
   rawLabel: string;
 };
 
+type DiagnosisHistoryItem = {
+  id: number;
+  userId: number;
+  status: "healthy" | "diseased" | "uncertain";
+  disease: string | null;
+  plant: string;
+  label: string;
+  confidence: number;
+  suggestion: string | null;
+  rawLabel: string | null;
+  imageName: string | null;
+  imageType: string | null;
+  imageSize: number | null;
+  createdAt: string;
+};
+
+function authHeaders(): HeadersInit {
+  if (typeof window === "undefined") return {};
+  const token = localStorage.getItem("token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export default function DiagnosePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [result, setResult] = useState<DiagnoseResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [history, setHistory] = useState<DiagnosisHistoryItem[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const handleAnalyzed = (r: DiagnoseResult, preview: string | null) => {
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadHistory() {
+      setIsHistoryLoading(true);
+      setHistoryError(null);
+
+      try {
+        const response = await fetch("/api/plant-diagnose?limit=10", {
+          cache: "no-store",
+          credentials: "include",
+          headers: authHeaders(),
+        });
+
+        if (response.status === 401) {
+          setHistoryError("Log in to view saved diagnosis history.");
+          return;
+        }
+
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.error || "Failed to load diagnosis history.");
+        }
+
+        if (!cancelled) {
+          setHistory(json.diagnoses ?? []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setHistoryError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load diagnosis history.",
+          );
+        }
+      } finally {
+        if (!cancelled) setIsHistoryLoading(false);
+      }
+    }
+
+    loadHistory();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAnalyzed = (
+    r: DiagnoseResult,
+    preview: string | null,
+    savedDiagnosis: DiagnosisHistoryItem | null,
+  ) => {
     setResult(r);
     setPreviewUrl(preview);
+    if (savedDiagnosis) {
+      setHistory((items) => [
+        savedDiagnosis,
+        ...items.filter((item) => item.id !== savedDiagnosis.id),
+      ].slice(0, 10));
+      setHistoryError(null);
+    }
     setModalOpen(false);
   };
 
@@ -99,6 +184,17 @@ export default function DiagnosePage() {
               />
             </section>
           )}
+
+          <section aria-label="Diagnosis history" className="mt-8">
+            <DetectionHistory
+              items={history}
+              isLoading={isHistoryLoading}
+              error={historyError}
+              onDelete={(id) =>
+                setHistory((items) => items.filter((item) => item.id !== id))
+              }
+            />
+          </section>
         </div>
       </main>
 
@@ -120,7 +216,11 @@ function UploadModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onAnalyzed: (result: DiagnoseResult, preview: string | null) => void;
+  onAnalyzed: (
+    result: DiagnoseResult,
+    preview: string | null,
+    savedDiagnosis: DiagnosisHistoryItem | null,
+  ) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -202,6 +302,8 @@ function UploadModal({
       const response = await fetch("/api/plant-diagnose", {
         method: "POST",
         body: formData,
+        credentials: "include",
+        headers: authHeaders(),
       });
 
       const json = await response.json();
@@ -212,8 +314,11 @@ function UploadModal({
         return;
       }
 
-      // Pass the current preview URL to the parent so it can display the image in the result
-      onAnalyzed(json.data as DiagnoseResult, preview);
+      onAnalyzed(
+        json.data as DiagnoseResult,
+        preview,
+        (json.diagnosis ?? null) as DiagnosisHistoryItem | null,
+      );
     } catch {
       setError("Network error. Please check your connection and try again.");
       setIsAnalyzing(false);
@@ -349,6 +454,209 @@ function UploadModal({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function formatHistoryDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown time";
+
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function DetectionHistory({
+  items,
+  isLoading,
+  error,
+  onDelete,
+}: {
+  items: DiagnosisHistoryItem[];
+  isLoading: boolean;
+  error: string | null;
+  onDelete: (id: number) => void;
+}) {
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const handleDelete = async (id: number) => {
+    if (deletingId !== null) return;
+    setDeletingId(id);
+
+    try {
+      const response = await fetch(`/api/plant-diagnose?id=${id}`, {
+        method: "DELETE",
+        credentials: "include",
+        headers: authHeaders(),
+      });
+
+      if (!response.ok) {
+        const json = await response.json().catch(() => ({}));
+        throw new Error(json.error || "Failed to delete diagnosis.");
+      }
+
+      onDelete(id);
+    } catch (error) {
+      console.error("[DELETE_DIAGNOSIS_HISTORY_ERROR]", error);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-8">
+      <div className="flex items-center justify-between gap-4 mb-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center flex-shrink-0">
+            <History className="w-5 h-5 text-slate-500" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Detection History
+            </h2>
+            <p className="text-xs text-slate-400">
+              {items.length} saved {items.length === 1 ? "scan" : "scans"}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="min-h-28 flex items-center justify-center rounded-xl border border-dashed border-slate-200">
+          <Loader2 className="w-5 h-5 animate-spin text-emerald-600" aria-hidden="true" />
+        </div>
+      ) : error ? (
+        <div className="flex items-start gap-2.5 text-sm text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-4">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="min-h-28 flex items-center justify-center rounded-xl border border-dashed border-slate-200">
+          <p className="text-sm text-slate-400">No saved scans yet.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {items.map((item) => {
+            const isDiseased = item.status === "diseased";
+            const isHealthy = item.status === "healthy";
+            const statusLabel = isHealthy
+              ? "Healthy"
+              : isDiseased
+                ? "Disease Detected"
+                : "Uncertain";
+            const diseaseLabel = isHealthy
+              ? "None detected"
+              : item.disease || item.label || "Unknown";
+            const recommendation =
+              item.suggestion || "No recommendation saved for this scan.";
+            const title = isHealthy
+              ? `${item.plant} - Healthy`
+              : item.status === "uncertain"
+                ? "Uncertain Result"
+                : item.disease || item.label;
+
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                      <p className="text-sm font-semibold text-slate-800 truncate">
+                        {title}
+                      </p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                          isHealthy
+                            ? "bg-emerald-100 text-emerald-700"
+                            : isDiseased
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-700"
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {item.plant} · {item.confidence}% confidence · {formatHistoryDate(item.createdAt)}
+                    </p>
+                    {item.imageName && (
+                      <p className="text-xs text-slate-400 mt-1 truncate">
+                        {item.imageName}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(item.id)}
+                    disabled={deletingId === item.id}
+                    aria-label="Delete saved diagnosis"
+                    className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 flex-shrink-0"
+                  >
+                    {deletingId === item.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
+                        Disease
+                      </p>
+                      <p className="text-sm font-semibold text-slate-800">
+                        {diseaseLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
+                        Status
+                      </p>
+                      <p
+                        className={`text-sm font-semibold ${
+                          isHealthy
+                            ? "text-emerald-700"
+                            : isDiseased
+                              ? "text-red-700"
+                              : "text-amber-700"
+                        }`}
+                      >
+                        {statusLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
+                        Confidence
+                      </p>
+                      <p className="text-sm font-semibold text-slate-800">
+                        {item.confidence}%
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
+                      Recommendation
+                    </p>
+                    <p className="text-sm leading-relaxed text-slate-700">
+                      {recommendation}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

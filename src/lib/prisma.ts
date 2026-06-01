@@ -7,6 +7,9 @@ declare global {
 }
 
 const connectionString = process.env.DATABASE_URL ?? "";
+if (!connectionString) {
+  throw new Error("DATABASE_URL is not set");
+}
 
 // Re-use the existing client across hot-reload cycles in development.
 // In production a fresh client is fine (single long-lived process).

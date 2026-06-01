@@ -1,4 +1,5 @@
 import { publishMqtt } from '@/lib/mqtt/client';
+import { getActuatorControlTopic, MQTT_TOPICS } from '@/lib/mqtt/topics';
 import { getBuzzerHardwareState, forceBuzzerStateOff } from '@/lib/mqtt/sensorDataHandler';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, requireRole } from '@/lib/auth';
@@ -47,7 +48,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         await forceBuzzerStateOff();
       }
       // Always tell firmware the new mode — firmware owns threshold logic.
-      mqttPublished = await publishMqtt('yolofarm/control/buzzer', nextMode);
+      mqttPublished = await publishMqtt(MQTT_TOPICS.control.buzzer, nextMode);
       if (!mqttPublished) {
         warning = 'MQTT not connected — DB updated, hardware publish skipped';
       }
@@ -77,7 +78,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     });
 
     const mqttPublished = await publishMqtt(
-      `yolofarm/control/${updated.role}`,
+      getActuatorControlTopic(updated.role),
       updated.currentState,
     );
 
